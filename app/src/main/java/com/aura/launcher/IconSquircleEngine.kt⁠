@@ -1,0 +1,112 @@
+package com.aura.launcher
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.*
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.Drawable
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.util.LruCache
+import android.widget.ImageView
+import java.util.concurrent.Executors
+
+object IconSquircleEngine {
+    // 4 MB strict memory cap for icon bitmaps (~250+ cached 48dp icons)
+    private val cache = object : LruCache<String, Bitmap>(4 * 1024 * 1024) {
+        override fun sizeOf(key: String, bitmap: Bitmap): Int = bitmap.byteCount
+    }
+
+    private val executor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    fun clearCache() {
+        cache.evictAll()
+    }
+
+    fun loadIcon(
+        context: Context,
+        packageName: String,
+        sizeDp: Int,
+        target: ImageView
+    ) {
+        val density = context.resources.displayMetrics.density
+        val sizePx = (sizeDp * density).toInt().coerceAtLeast(1)
+        val cacheKey = "${packageName}_$sizePx"
+
+        target.tag = cacheKey
+        cache.get(cacheKey)?.let { cached ->
+            target.setImageBitmap(cached)
+            return
+        }
+
+        // Set subtle placeholder immediately to prevent layout flicker
+        target.setImageDrawable(null)
+
+        executor.execute {
+            val bitmap = cache.get(cacheKey) ?: renderSquircleIcon(context.packageManager, packageName, sizePx)?.also {
+                cache.put(cacheKey, it)
+            }
+            if (bitmap != null) {
+                mainHandler.post {
+                    if (target.tag == cacheKey) {
+                        target.setImageBitmap(bitmap)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun renderSquircleIcon(pm: PackageManager, pkg: String, sizePx: Int): Bitmap? {
+        return try {
+            val rawDrawable: Drawable = pm.getApplicationIcon(pkg)
+            val output = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(output)
+            val radius = sizePx * 0.27f // ~27% Apple-like squircle radius
+
+            val path = Path().apply {
+                addRoundRect(
+                    RectF(0f, 0f, sizePx.toFloat(), sizePx.toFloat()),
+                    radius,
+                    radius,
+                    Path.Direction.CW
+                )
+            }
+            canvas.clipPath(path)
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && rawDrawable is AdaptiveIconDrawable) {
+                // Zoom slightly (1.08x) to eliminate edge bleeding on adaptive layers
+                val inset = (-sizePx * 0.04f).toInt()
+                rawDrawable.setBounds(inset, inset, sizePx - inset, sizePx - inset)
+                rawDrawable.draw(canvas)
+            } else {
+                // Dark neutral tile for legacy/non-adaptive icons
+                val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor("#1C222D")
+                }
+                canvas.drawRect(0f, 0f, sizePx.toFloat(), sizePx.toFloat(), bgPaint)
+
+                // Subtle 1px inner hairline border for depth without shadows
+                val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 1.5f
+                    color = Color.argb(26, 255, 255, 255)
+                }
+                canvas.drawRoundRect(
+                    RectF(0.75f, 0.75f, sizePx - 0.75f, sizePx - 0.75f),
+                    radius,
+                    radius,
+                    strokePaint
+                )
+
+                val pad = (sizePx * 0.18f).toInt()
+                rawDrawable.setBounds(pad, pad, sizePx - pad, sizePx - pad)
+                rawDrawable.draw(canvas)
+            }
+            output
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
