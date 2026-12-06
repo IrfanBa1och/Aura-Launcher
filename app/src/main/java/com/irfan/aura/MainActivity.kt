@@ -323,7 +323,8 @@ class MainActivity : Activity() {
             setHintTextColor(Color.argb(170, 255, 255, 255))
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            singleLine = true
+            maxLines = 1
+            setSingleLine(true)
             imeOptions = EditorInfo.IME_ACTION_GO
             setPadding(dp(16), dp(11), dp(16), dp(11))
             background = GradientDrawable().apply {
