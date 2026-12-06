@@ -5,7 +5,6 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
@@ -29,9 +28,12 @@ object BlobIconHelper {
         packageName: String,
         variantIndex: Int,
         sizePx: Int,
+        innerGlyphRatio: Float = 0.70f,
         onLoaded: (Drawable) -> Unit
     ) {
-        val key = "$packageName#$variantIndex#$sizePx"
+        val clampedRatio = innerGlyphRatio.coerceIn(0.45f, 0.85f)
+        val ratioBucket = (clampedRatio * 100f).toInt()
+        val key = "$packageName#$variantIndex#$sizePx#$ratioBucket"
         val cached = cache.get(key)
         if (cached != null) {
             onLoaded(cached)
@@ -40,7 +42,7 @@ object BlobIconHelper {
 
         val appContext = context.applicationContext
         executor.execute {
-            val drawable = buildBlobDrawable(appContext, packageName, variantIndex, sizePx)
+            val drawable = buildBlobDrawable(appContext, packageName, variantIndex, sizePx, clampedRatio)
             if (drawable != null) {
                 cache.put(key, drawable)
                 mainHandler.post {
@@ -54,7 +56,8 @@ object BlobIconHelper {
         context: Context,
         packageName: String,
         variantIndex: Int,
-        sizePx: Int
+        sizePx: Int,
+        innerGlyphRatio: Float
     ): Drawable? {
         return try {
             val pm = context.packageManager
@@ -71,7 +74,6 @@ object BlobIconHelper {
             val rMed = sizePx * 0.34f
             val rSmall = sizePx * 0.24f
 
-            // 4 organic rounded-square blob variants
             val radii = when (variantIndex % 4) {
                 0 -> floatArrayOf(rBig, rBig, rSmall, rSmall, rMed, rMed, rBig, rBig)
                 1 -> floatArrayOf(rSmall, rSmall, rBig, rBig, rBig, rBig, rMed, rMed)
@@ -83,11 +85,14 @@ object BlobIconHelper {
                 shape = GradientDrawable.RECTANGLE
                 setColor(blobColor)
                 cornerRadii = radii
-                // Subtle glass-like specular rim
-                setStroke((1f * context.resources.displayMetrics.density).toInt().coerceAtLeast(1), Color.argb(65, 255, 255, 255))
+                setStroke(
+                    (1f * context.resources.displayMetrics.density).toInt().coerceAtLeast(1),
+                    Color.argb(65, 255, 255, 255)
+                )
             }
 
-            val iconInset = (sizePx * 0.15f).toInt() // ~70% inner icon size
+            val insetFraction = ((1f - innerGlyphRatio) * 0.5f).coerceIn(0.05f, 0.35f)
+            val iconInset = (sizePx * insetFraction).toInt()
             val layerDrawable = LayerDrawable(arrayOf(blobShape, rawIcon))
             layerDrawable.setLayerInset(1, iconInset, iconInset, iconInset, iconInset)
             layerDrawable.setBounds(0, 0, sizePx, sizePx)
@@ -133,7 +138,6 @@ object BlobIconHelper {
                 val avgB = (bSum / count).toInt()
                 val hsv = FloatArray(3)
                 Color.RGBToHSV(avgR, avgG, avgB, hsv)
-                // Boost saturation slightly & keep luminance balanced for a luminous glass tile
                 hsv[1] = (hsv[1] * 1.25f).coerceIn(0.22f, 0.92f)
                 hsv[2] = hsv[2].coerceIn(0.32f, 0.85f)
                 Color.HSVToColor(hsv)
