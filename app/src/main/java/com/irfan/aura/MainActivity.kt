@@ -35,11 +35,13 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import java.io.PrintWriter
 import java.io.StringWriter
+import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -50,14 +52,14 @@ class MainActivity : Activity() {
     private lateinit var rootContainer: FrameLayout
     private lateinit var skyView: SkyView
     private lateinit var homeOverlay: LinearLayout
+    private lateinit var searchPillBar: LinearLayout
     private lateinit var dateTextView: TextView
     private lateinit var weatherChipView: TextView
-    private lateinit var clockMainView: TextView
-    private lateinit var clockAmPmView: TextView
+    private lateinit var clockView: ClockView
     private lateinit var favoritesGrid: GridLayout
     private lateinit var dockContainer: LinearLayout
 
-    // Stage B: App Drawer views
+    // Stage B / Stage 2: App Drawer views
     private lateinit var drawerOverlay: FrameLayout
     private lateinit var searchEditText: EditText
     private lateinit var appListView: ListView
@@ -145,7 +147,7 @@ class MainActivity : Activity() {
 
     private fun applyInsetsToLayouts() {
         if (::homeOverlay.isInitialized) {
-            homeOverlay.setPadding(dp(20), topInsetPx + dp(14), dp(20), bottomInsetPx + dp(16))
+            homeOverlay.setPadding(dp(20), topInsetPx + dp(10), dp(20), bottomInsetPx + dp(16))
         }
         if (::drawerOverlay.isInitialized) {
             drawerOverlay.setPadding(dp(16), topInsetPx + dp(12), dp(8), bottomInsetPx + dp(12))
@@ -156,7 +158,7 @@ class MainActivity : Activity() {
         rootContainer.removeAllViews()
         appRepository = AppRepository(this)
 
-        // 1. Sky Background Canvas (Stage A)
+        // 1. Sky Background Canvas
         skyView = SkyView(this)
         rootContainer.addView(
             skyView,
@@ -166,10 +168,11 @@ class MainActivity : Activity() {
             )
         )
 
-        // 2. Home Screen Overlay (Stage A)
+        // 2. Home Screen Overlay in exact Stage 2 order:
+        // search bar -> date row with weather chip -> sun/moon arc -> big clock -> favorites grid -> dock
         homeOverlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), topInsetPx + dp(14), dp(20), bottomInsetPx + dp(16))
+            setPadding(dp(20), topInsetPx + dp(10), dp(20), bottomInsetPx + dp(16))
         }
         rootContainer.addView(
             homeOverlay,
@@ -179,17 +182,23 @@ class MainActivity : Activity() {
             )
         )
 
+        buildSearchBar()
         buildTopBar()
+
+        // Space for upper sun/moon arc
+        val arcSpacer = View(this)
+        homeOverlay.addView(arcSpacer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(112)))
+
         buildClockSection()
 
-        // Flexible middle spacer pushing favorites & dock cleanly onto lower half
-        val spacer = View(this)
-        homeOverlay.addView(spacer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        // Flexible spacer between clock and favorites grid
+        val lowerSpacer = View(this)
+        homeOverlay.addView(lowerSpacer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         buildFavoritesSection()
         buildDockSection()
 
-        // 3. App Drawer Overlay (Stage B)
+        // 3. App Drawer Overlay
         buildAppDrawerOverlay()
 
         // 4. Gestures: Swipe up to open drawer, long press empty space for Settings
@@ -204,6 +213,48 @@ class MainActivity : Activity() {
             weatherChipView.text = data.chipText
             skyView.invalidate()
         }
+    }
+
+    private fun buildSearchBar() {
+        searchPillBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), 0, dp(14), 0)
+            // Frosted pill: 44dp high, 18% white fill (~46 alpha), 1dp 28% white border (~71 alpha)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(22).toFloat()
+                setColor(Color.argb(46, 255, 255, 255))
+                setStroke(dp(1), Color.argb(71, 255, 255, 255))
+            }
+            setOnClickListener {
+                openAppDrawer(focusSearchAndShowKeyboard = true)
+            }
+        }
+
+        val iconView = ImageView(this).apply {
+            setImageResource(R.drawable.ic_search)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+
+        val hintLabel = TextView(this).apply {
+            text = "Search apps or the web"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(Color.argb(217, 255, 255, 255)) // 85% white (~217 alpha)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            setPadding(dp(10), 0, 0, 0)
+        }
+
+        searchPillBar.addView(iconView, LinearLayout.LayoutParams(dp(18), dp(18)))
+        searchPillBar.addView(hintLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val params = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            dp(44)
+        ).apply {
+            bottomMargin = dp(10)
+        }
+        homeOverlay.addView(searchPillBar, params)
     }
 
     private fun buildTopBar() {
@@ -245,36 +296,12 @@ class MainActivity : Activity() {
     }
 
     private fun buildClockSection() {
-        val clockRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
-        }
-
-        clockMainView = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 52f)
-            setTextColor(Color.WHITE)
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            letterSpacing = -0.03f
-            setShadowLayer(8f, 0f, 2f, Color.argb(70, 0, 0, 0))
-        }
-
-        clockAmPmView = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTextColor(Color.argb(225, 255, 255, 255))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setPadding(dp(4), 0, 0, dp(10))
-        }
-
-        clockRow.addView(clockMainView)
-        clockRow.addView(clockAmPmView)
-
+        clockView = ClockView(this)
         val clockParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply {
-            topMargin = dp(170)
-        }
-        homeOverlay.addView(clockRow, clockParams)
+            dp(106)
+        )
+        homeOverlay.addView(clockView, clockParams)
     }
 
     private fun buildFavoritesSection() {
@@ -287,7 +314,7 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
-            bottomMargin = dp(18)
+            bottomMargin = dp(14)
         }
         homeOverlay.addView(favoritesGrid, params)
     }
@@ -324,7 +351,7 @@ class MainActivity : Activity() {
         }
 
         searchEditText = EditText(this).apply {
-            hint = "Search apps..."
+            hint = "Search apps or the web"
             setHintTextColor(Color.argb(170, 255, 255, 255))
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
@@ -355,6 +382,12 @@ class MainActivity : Activity() {
                     if (firstApp != null) {
                         closeAppDrawer()
                         launchPackage(firstApp.packageName)
+                    } else {
+                        val query = text?.toString()?.trim() ?: ""
+                        if (query.isNotEmpty()) {
+                            closeAppDrawer()
+                            searchWeb(query)
+                        }
                     }
                     true
                 } else {
@@ -383,10 +416,16 @@ class MainActivity : Activity() {
             dividerHeight = 0
             isVerticalScrollBarEnabled = false
             setOnItemClickListener { _, _, position, _ ->
-                val item = drawerAdapter.getItem(position)
-                if (item is DrawerRow.AppRow) {
-                    closeAppDrawer()
-                    launchPackage(item.app.packageName)
+                when (val item = drawerAdapter.getItem(position)) {
+                    is DrawerRow.AppRow -> {
+                        closeAppDrawer()
+                        launchPackage(item.app.packageName)
+                    }
+                    is DrawerRow.WebSearchRow -> {
+                        closeAppDrawer()
+                        searchWeb(item.query)
+                    }
+                    else -> Unit
                 }
             }
             setOnItemLongClickListener { _, _, position, _ ->
@@ -485,7 +524,7 @@ class MainActivity : Activity() {
                 val dy = e1.y - e2.y
                 val dx = abs(e2.x - e1.x)
                 if (dy > dp(55) && velocityY < -250f && dy > dx) {
-                    openAppDrawer()
+                    openAppDrawer(focusSearchAndShowKeyboard = false)
                     return true
                 }
                 return false
@@ -503,7 +542,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun openAppDrawer() {
+    private fun openAppDrawer(focusSearchAndShowKeyboard: Boolean = false) {
         isDrawerOpen = true
         val skyColor = skyView.renderer.getCurrentPalette().mid
         val drawerBg = Color.argb(235, Color.red(skyColor), Color.green(skyColor), Color.blue(skyColor))
@@ -515,6 +554,13 @@ class MainActivity : Activity() {
         drawerOverlay.visibility = View.VISIBLE
         if (::skyView.isInitialized) {
             skyView.setActiveState(isActivityActive, drawerClosed = false)
+        }
+        if (focusSearchAndShowKeyboard) {
+            searchEditText.requestFocus()
+            searchEditText.post {
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.showSoftInput(searchEditText, InputMethodManager.SHOW_IMPLICIT)
+            }
         }
     }
 
@@ -532,26 +578,54 @@ class MainActivity : Activity() {
         imm?.hideSoftInputFromWindow(searchEditText.windowToken, 0)
     }
 
+    private fun searchWeb(query: String) {
+        val encoded = try {
+            URLEncoder.encode(query, "UTF-8")
+        } catch (_: Exception) {
+            Uri.encode(query)
+        }
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=$encoded")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        tryStartIntent(intent)
+    }
+
+    private fun getSavedIconSizeDp(): Int {
+        val prefs = getSharedPreferences(AuraApplication.PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getInt("icon_size_dp", 48).coerceIn(36, 64)
+    }
+
     private fun reloadAppsAndUi() {
         allApps = appRepository.loadAllLaunchableApps()
-        populateFavoritesGrid()
-        populateDock()
+        populateFavoritesGrid(getSavedIconSizeDp())
+        populateDock(getSavedIconSizeDp())
         if (::drawerAdapter.isInitialized) {
             drawerAdapter.setApps(allApps)
             updateLetterRail()
         }
     }
 
-    private fun populateFavoritesGrid() {
+    private fun populateFavoritesGrid(iconSizeDp: Int) {
         favoritesGrid.removeAllViews()
         val favorites = appRepository.getFavorites(allApps)
-        val iconSizePx = dp(52)
+        val clampedDp = iconSizeDp.coerceIn(36, 64)
+        val iconSizePx = dp(clampedDp)
+
+        // Label size scales smoothly from 10sp at 36dp to 12sp at 64dp
+        val ratio = (clampedDp - 36f) / (64f - 36f)
+        val labelSp = 10f + ratio * 2f
+
+        // Row spacing scales with icon size
+        val rowPadPx = dp((4f + ratio * 6f).toInt())
+
+        // Inner glyph inside the blob scales around ~52% of the tile
+        val innerGlyphRatio = 0.52f
 
         for (index in 0 until 8) {
             val cell = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(dp(4), dp(6), dp(4), dp(6))
+                setPadding(dp(4), rowPadPx, dp(4), rowPadPx)
             }
 
             val cellParams = GridLayout.LayoutParams().apply {
@@ -566,17 +640,23 @@ class MainActivity : Activity() {
                 val iconView = ImageView(this).apply {
                     scaleType = ImageView.ScaleType.FIT_CENTER
                 }
-                BlobIconHelper.loadBlobIcon(this, app.packageName, index, iconSizePx) { drawable ->
+                BlobIconHelper.loadBlobIcon(
+                    this,
+                    app.packageName,
+                    index,
+                    iconSizePx,
+                    innerGlyphRatio = innerGlyphRatio
+                ) { drawable ->
                     iconView.setImageDrawable(drawable)
                 }
 
                 val labelView = TextView(this).apply {
                     text = app.label
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, labelSp)
                     setTextColor(Color.WHITE)
                     maxLines = 1
                     gravity = Gravity.CENTER
-                    setPadding(0, dp(5), 0, 0)
+                    setPadding(0, dp(4), 0, 0)
                     setShadowLayer(4f, 0f, 1f, Color.argb(110, 0, 0, 0))
                 }
 
@@ -592,28 +672,35 @@ class MainActivity : Activity() {
                 }
             } else {
                 val placeholder = View(this)
-                cell.addView(placeholder, LinearLayout.LayoutParams(iconSizePx, iconSizePx + dp(20)))
+                cell.addView(placeholder, LinearLayout.LayoutParams(iconSizePx, iconSizePx + dp(18)))
             }
 
             favoritesGrid.addView(cell, cellParams)
         }
     }
 
-    private fun populateDock() {
+    private fun populateDock(iconSizeDp: Int) {
         dockContainer.removeAllViews()
         val slots = appRepository.resolveDockPackages(allApps)
-        val iconSizePx = dp(48)
+        val clampedDp = iconSizeDp.coerceIn(36, 64)
+        val iconSizePx = dp(clampedDp)
 
         slots.forEachIndexed { idx, slot ->
             val itemBox = FrameLayout(this).apply {
-                setPadding(dp(6), dp(2), dp(6), dp(2))
+                setPadding(dp(4), dp(2), dp(4), dp(2))
             }
             val iconView = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.FIT_CENTER
             }
 
             if (slot.packageName != null) {
-                BlobIconHelper.loadBlobIcon(this, slot.packageName, idx + 1, iconSizePx) { drawable ->
+                BlobIconHelper.loadBlobIcon(
+                    this,
+                    slot.packageName,
+                    idx + 1,
+                    iconSizePx,
+                    innerGlyphRatio = 0.56f
+                ) { drawable ->
                     iconView.setImageDrawable(drawable)
                 }
             } else {
@@ -648,19 +735,9 @@ class MainActivity : Activity() {
         val prefs = getSharedPreferences(AuraApplication.PREFS_NAME, Context.MODE_PRIVATE)
         val use24Hour = prefs.getBoolean("use_24_hour", false)
 
-        if (use24Hour) {
-            val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
-            clockMainView.text = timeFormat.format(now)
-            clockAmPmView.visibility = View.GONE
-        } else {
-            val timeFormat = SimpleDateFormat("h:mm", Locale.getDefault())
-            val amPmFormat = SimpleDateFormat("a", Locale.getDefault())
-            clockMainView.text = timeFormat.format(now)
-            clockAmPmView.text = amPmFormat.format(now).uppercase(Locale.getDefault())
-            clockAmPmView.visibility = View.VISIBLE
-        }
-
-        if (::skyView.isInitialized) {
+        if (::skyView.isInitialized && ::clockView.isInitialized) {
+            val palette = skyView.renderer.getCurrentPalette()
+            clockView.updateTime(now, use24Hour, palette.horizon)
             skyView.invalidate()
         }
     }
@@ -673,7 +750,7 @@ class MainActivity : Activity() {
                 when (which) {
                     0 -> {
                         appRepository.removeFavorite(app.packageName)
-                        populateFavoritesGrid()
+                        populateFavoritesGrid(getSavedIconSizeDp())
                     }
                     1 -> openAppInfo(app.packageName)
                 }
@@ -689,7 +766,7 @@ class MainActivity : Activity() {
                 when (which) {
                     0 -> {
                         appRepository.addFavorite(app.packageName)
-                        populateFavoritesGrid()
+                        populateFavoritesGrid(getSavedIconSizeDp())
                         Toast.makeText(this, "Added ${app.label} to home", Toast.LENGTH_SHORT).show()
                     }
                     1 -> openAppInfo(app.packageName)
@@ -706,6 +783,7 @@ class MainActivity : Activity() {
         val is24Hour = prefs.getBoolean("use_24_hour", false)
         val isAuraRingOn = prefs.getBoolean("aura_ring_enabled", true)
         val currentAnimMode = prefs.getString("anim_mode", "full") ?: "full"
+        val initialIconSizeDp = prefs.getInt("icon_size_dp", 48).coerceIn(36, 64)
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -731,6 +809,30 @@ class MainActivity : Activity() {
         }
         container.addView(latInput)
         container.addView(lonInput)
+
+        val iconSizeLabel = TextView(this).apply {
+            text = "Icon size: ${initialIconSizeDp}dp"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(0, dp(12), 0, dp(4))
+        }
+        container.addView(iconSizeLabel)
+
+        val iconSizeSeekBar = SeekBar(this).apply {
+            max = 64 - 36
+            progress = initialIconSizeDp - 36
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val liveSizeDp = 36 + progress.coerceIn(0, 28)
+                    iconSizeLabel.text = "Icon size: ${liveSizeDp}dp"
+                    populateFavoritesGrid(liveSizeDp)
+                    populateDock(liveSizeDp)
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        container.addView(iconSizeSeekBar)
 
         val animLabel = TextView(this).apply {
             text = "Animation (Full: 30fps+touch, Eco: 15fps clouds, Off: static)"
@@ -771,14 +873,18 @@ class MainActivity : Activity() {
             .setPositiveButton("Save") { _, _ ->
                 val newLat = latInput.text.toString().toFloatOrNull() ?: 31.5204f
                 val newLon = lonInput.text.toString().toFloatOrNull() ?: 74.3587f
+                val finalIconSizeDp = 36 + iconSizeSeekBar.progress.coerceIn(0, 28)
                 prefs.edit()
                     .putFloat("weather_lat", newLat)
                     .putFloat("weather_lon", newLon)
+                    .putInt("icon_size_dp", finalIconSizeDp)
                     .putString("anim_mode", animModes[selectedAnimIdx])
                     .putBoolean("use_24_hour", switch24Hour.isChecked)
                     .putBoolean("aura_ring_enabled", switchAuraRing.isChecked)
                     .apply()
 
+                populateFavoritesGrid(finalIconSizeDp)
+                populateDock(finalIconSizeDp)
                 refreshTimeAndSky()
                 if (::skyView.isInitialized) {
                     skyView.setActiveState(isActivityActive, !isDrawerOpen)
@@ -788,7 +894,16 @@ class MainActivity : Activity() {
                     skyView.invalidate()
                 }
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton("Cancel", { _, _ ->
+                val revertDp = getSavedIconSizeDp()
+                populateFavoritesGrid(revertDp)
+                populateDock(revertDp)
+            })
+            .setOnCancelListener {
+                val revertDp = getSavedIconSizeDp()
+                populateFavoritesGrid(revertDp)
+                populateDock(revertDp)
+            }
             .show()
     }
 
@@ -987,6 +1102,7 @@ class MainActivity : Activity() {
     private sealed class DrawerRow {
         data class HeaderRow(val letter: Char) : DrawerRow()
         data class AppRow(val app: AppInfo, val variantIndex: Int) : DrawerRow()
+        data class WebSearchRow(val query: String) : DrawerRow()
     }
 
     private inner class DrawerListAdapter : BaseAdapter() {
@@ -1000,11 +1116,12 @@ class MainActivity : Activity() {
         }
 
         fun filter(query: String) {
-            val trimmed = query.trim().lowercase(Locale.getDefault())
-            val filtered = if (trimmed.isEmpty()) {
+            val rawQuery = query.trim()
+            val lower = rawQuery.lowercase(Locale.getDefault())
+            val filtered = if (lower.isEmpty()) {
                 sourceApps
             } else {
-                sourceApps.filter { it.label.lowercase(Locale.getDefault()).contains(trimmed) }
+                sourceApps.filter { it.label.lowercase(Locale.getDefault()).contains(lower) }
             }
 
             val builtRows = ArrayList<DrawerRow>(filtered.size + 26)
@@ -1020,6 +1137,10 @@ class MainActivity : Activity() {
                     builtRows.add(DrawerRow.HeaderRow(headerChar))
                 }
                 builtRows.add(DrawerRow.AppRow(app, idx))
+            }
+
+            if (filtered.isEmpty() && rawQuery.isNotEmpty()) {
+                builtRows.add(DrawerRow.WebSearchRow(rawQuery))
             }
 
             rows = builtRows
@@ -1040,16 +1161,17 @@ class MainActivity : Activity() {
 
         override fun getItemId(position: Int): Long = position.toLong()
 
-        override fun getViewTypeCount(): Int = 2
+        override fun getViewTypeCount(): Int = 3
 
         override fun getItemViewType(position: Int): Int {
             return when (rows[position]) {
                 is DrawerRow.HeaderRow -> 0
                 is DrawerRow.AppRow -> 1
+                is DrawerRow.WebSearchRow -> 2
             }
         }
 
-        override fun isEnabled(position: Int): Boolean = rows[position] is DrawerRow.AppRow
+        override fun isEnabled(position: Int): Boolean = rows[position] !is DrawerRow.HeaderRow
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
             return when (val row = rows[position]) {
@@ -1061,6 +1183,22 @@ class MainActivity : Activity() {
                         setPadding(dp(8), dp(12), dp(8), dp(4))
                     }
                     tv.text = row.letter.toString()
+                    tv
+                }
+                is DrawerRow.WebSearchRow -> {
+                    val tv = (convertView as? TextView) ?: TextView(this@MainActivity).apply {
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                        setTextColor(Color.WHITE)
+                        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                        setPadding(dp(14), dp(16), dp(14), dp(16))
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = dp(16).toFloat()
+                            setColor(Color.argb(36, 255, 255, 255))
+                            setStroke(dp(1), Color.argb(65, 255, 255, 255))
+                        }
+                    }
+                    tv.text = "Search the web for ${row.query}"
                     tv
                 }
                 is DrawerRow.AppRow -> {
@@ -1100,7 +1238,8 @@ class MainActivity : Activity() {
                         this@MainActivity,
                         boundPkg,
                         row.variantIndex,
-                        dp(40)
+                        dp(40),
+                        innerGlyphRatio = 0.70f
                     ) { drawable ->
                         if (holder.boundPackage == boundPkg) {
                             holder.iconView.setImageDrawable(drawable)
