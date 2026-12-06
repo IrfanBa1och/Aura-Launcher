@@ -68,6 +68,7 @@ class MainActivity : Activity() {
     private lateinit var appRepository: AppRepository
     private var allApps: List<AppInfo> = emptyList()
     private var isDrawerOpen = false
+    private var isActivityActive = false
 
     private var topInsetPx = 0
     private var bottomInsetPx = 0
@@ -111,6 +112,13 @@ class MainActivity : Activity() {
         } catch (t: Throwable) {
             showRuntimeExceptionView(t)
         }
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (::skyView.isInitialized && isActivityActive && !isDrawerOpen) {
+            skyView.handleForwardedTouch(ev)
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     private fun setupEdgeToEdgeWindow() {
@@ -216,7 +224,6 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setPadding(dp(12), dp(6), dp(12), dp(6))
-            // Lightweight Liquid Glass pill: 18% white translucent fill + crisp specular rim
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(16).toFloat()
@@ -265,7 +272,7 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
-            topMargin = dp(170) // Positioned cleanly beneath the upper celestial arc
+            topMargin = dp(170)
         }
         homeOverlay.addView(clockRow, clockParams)
     }
@@ -290,7 +297,6 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(10), dp(12), dp(10))
-            // Lightweight Liquid Glass Dock: 16% white fill, 30dp radius, 1dp luminous border
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(30).toFloat()
@@ -317,7 +323,6 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
         }
 
-        // Top Search Pill
         searchEditText = EditText(this).apply {
             hint = "Search apps..."
             setHintTextColor(Color.argb(170, 255, 255, 255))
@@ -367,7 +372,6 @@ class MainActivity : Activity() {
         }
         drawerColumn.addView(searchEditText, searchParams)
 
-        // Content Row: ListView + A-Z Letter Rail
         val listAndRailRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
@@ -420,7 +424,6 @@ class MainActivity : Activity() {
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
 
-        // Center Floating Letter Bubble (glass pill)
         letterBubbleView = TextView(this).apply {
             visibility = View.GONE
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
@@ -438,7 +441,6 @@ class MainActivity : Activity() {
         }
         drawerOverlay.addView(letterBubbleView, bubbleParams)
 
-        // Swipe-down gesture on drawer to close when scrolled to top
         val drawerGesture = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onFling(
                 e1: MotionEvent?,
@@ -503,8 +505,7 @@ class MainActivity : Activity() {
 
     private fun openAppDrawer() {
         isDrawerOpen = true
-        val skyColor = skyView.renderer.getCurrentPalette().sky
-        // Current sky color at 92% opacity (alpha 235), zero blur
+        val skyColor = skyView.renderer.getCurrentPalette().mid
         val drawerBg = Color.argb(235, Color.red(skyColor), Color.green(skyColor), Color.blue(skyColor))
         drawerOverlay.setBackgroundColor(drawerBg)
         searchEditText.setText("")
@@ -512,12 +513,18 @@ class MainActivity : Activity() {
         updateLetterRail()
         appListView.setSelection(0)
         drawerOverlay.visibility = View.VISIBLE
+        if (::skyView.isInitialized) {
+            skyView.setActiveState(isActivityActive, drawerClosed = false)
+        }
     }
 
     private fun closeAppDrawer() {
         isDrawerOpen = false
         hideKeyboard()
         drawerOverlay.visibility = View.GONE
+        if (::skyView.isInitialized) {
+            skyView.setActiveState(isActivityActive, drawerClosed = true)
+        }
     }
 
     private fun hideKeyboard() {
@@ -584,7 +591,6 @@ class MainActivity : Activity() {
                     true
                 }
             } else {
-                // Keep grid spacing uniform if fewer than 8 favorites exist
                 val placeholder = View(this)
                 cell.addView(placeholder, LinearLayout.LayoutParams(iconSizePx, iconSizePx + dp(20)))
             }
@@ -654,7 +660,9 @@ class MainActivity : Activity() {
             clockAmPmView.visibility = View.VISIBLE
         }
 
-        skyView.invalidate()
+        if (::skyView.isInitialized) {
+            skyView.invalidate()
+        }
     }
 
     private fun showFavoriteOptions(app: AppInfo) {
@@ -697,6 +705,7 @@ class MainActivity : Activity() {
         val currentLon = prefs.getFloat("weather_lon", 74.3587f)
         val is24Hour = prefs.getBoolean("use_24_hour", false)
         val isAuraRingOn = prefs.getBoolean("aura_ring_enabled", true)
+        val currentAnimMode = prefs.getString("anim_mode", "full") ?: "full"
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -723,6 +732,25 @@ class MainActivity : Activity() {
         container.addView(latInput)
         container.addView(lonInput)
 
+        val animLabel = TextView(this).apply {
+            text = "Animation (Full: 30fps+touch, Eco: 15fps clouds, Off: static)"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(0, dp(12), 0, dp(4))
+        }
+        container.addView(animLabel)
+
+        val animModes = arrayOf("full", "eco", "off")
+        val animLabels = arrayOf("Full", "Eco", "Off")
+        var selectedAnimIdx = animModes.indexOf(currentAnimMode).coerceAtLeast(0)
+        val animBtn = Button(this).apply {
+            text = "Animation: ${animLabels[selectedAnimIdx]}"
+            setOnClickListener {
+                selectedAnimIdx = (selectedAnimIdx + 1) % animModes.size
+                text = "Animation: ${animLabels[selectedAnimIdx]}"
+            }
+        }
+        container.addView(animBtn)
+
         val switch24Hour = Switch(this).apply {
             text = "24-hour clock"
             isChecked = is24Hour
@@ -746,11 +774,15 @@ class MainActivity : Activity() {
                 prefs.edit()
                     .putFloat("weather_lat", newLat)
                     .putFloat("weather_lon", newLon)
+                    .putString("anim_mode", animModes[selectedAnimIdx])
                     .putBoolean("use_24_hour", switch24Hour.isChecked)
                     .putBoolean("aura_ring_enabled", switchAuraRing.isChecked)
                     .apply()
 
                 refreshTimeAndSky()
+                if (::skyView.isInitialized) {
+                    skyView.setActiveState(isActivityActive, !isDrawerOpen)
+                }
                 WeatherRepository.fetchIfNeeded(this, force = true) { data ->
                     weatherChipView.text = data.chipText
                     skyView.invalidate()
@@ -800,8 +832,10 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        isActivityActive = true
         registerReceivers()
         if (::skyView.isInitialized) {
+            skyView.setActiveState(true, !isDrawerOpen)
             refreshTimeAndSky()
             WeatherRepository.fetchIfNeeded(this, force = false) { data ->
                 weatherChipView.text = data.chipText
@@ -811,6 +845,10 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        isActivityActive = false
+        if (::skyView.isInitialized) {
+            skyView.setActiveState(false, !isDrawerOpen)
+        }
         unregisterReceivers()
         super.onPause()
     }
@@ -821,7 +859,6 @@ class MainActivity : Activity() {
             closeAppDrawer()
             return
         }
-        // Home screen ignores back button
     }
 
     private fun registerReceivers() {
@@ -880,7 +917,6 @@ class MainActivity : Activity() {
         }
     }
 
-    // Debugging crash recovery UI (Stage A)
     private fun showCrashRecoveryView(stackTrace: String) {
         rootContainer.removeAllViews()
         val scroll = ScrollView(this).apply {
@@ -948,7 +984,6 @@ class MainActivity : Activity() {
         return (value * resources.displayMetrics.density).toInt()
     }
 
-    // Stage B: ListView ViewHolder Adapter
     private sealed class DrawerRow {
         data class HeaderRow(val letter: Char) : DrawerRow()
         data class AppRow(val app: AppInfo, val variantIndex: Int) : DrawerRow()
