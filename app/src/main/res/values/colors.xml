@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="aura_midnight">#0D1117</color>
+    <color name="aura_ink">#000000</color>
+    <color name="aura_dusk">#17131F</color>
+    <color name="aura_surface_elevated">#161B22</color>
+    <color name="aura_glass_fill">#24FFFFFF</color>
+    <color name="aura_glass_stroke">#33FFFFFF</color>
+    <color name="aura_text_primary">#F8FAFC</color>
+    <color name="aura_text_secondary">#CBD5E1</color>
+    <color name="aura_text_muted">#94A3B8</color>
+    <color name="aura_accent">#7DD3FC</color>
+    <color name="aura_divider">#26FFFFFF</color>
+</resources>
