@@ -3,10 +3,14 @@ package com.aura.launcher.ui.wallpaper
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.RectF
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.View
+import com.aura.launcher.model.LauncherStyle
+import com.aura.launcher.model.TimeOfDayPhase
 import com.aura.launcher.model.WeatherConditionCategory
 import com.aura.launcher.model.WeatherSnapshot
 import com.aura.launcher.model.WindStrength
@@ -20,21 +24,37 @@ class DynamicWeatherWallpaperView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
+    private var launcherStyle: LauncherStyle = LauncherStyle.DYNAMIC_WEATHER
     private var snapshot: WeatherSnapshot? = null
     private var windEnabled: Boolean = true
-    private var animationIntensity: Float = 0.7f
+    private var animationIntensity: Float = 0.75f
     private var isActive: Boolean = false
 
     private var tickPhase: Float = 0f
     private var lastFrameTimeMs: Long = 0L
     private var lightningAlpha: Int = 0
+    private var cachedWidth: Int = 0
+    private var cachedHeight: Int = 0
+    private var lastTopColor: Int = 0
+    private var lastBottomColor: Int = 0
 
-    private val skyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val cloudPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val skyPaint = Paint()
+    private val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+    }
+    private val cloudBackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val cloudFrontPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
     private val particlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeCap = Paint.Cap.ROUND
+    }
+    private val windStreakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeCap = Paint.Cap.ROUND
+        strokeWidth = 2f
     }
     private val fogPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -51,124 +71,198 @@ class DynamicWeatherWallpaperView @JvmOverloads constructor(
         val speedFactor: Float
     )
 
+    private data class Star(
+        val xNorm: Float,
+        val yNorm: Float,
+        val radius: Float,
+        val phaseOffset: Float
+    )
+
     private val rng = Random(42)
-    private val particles: List<Particle> = List(36) {
+    private val particles: List<Particle> = List(42) {
         Particle(
             xNorm = rng.nextFloat(),
             yNorm = rng.nextFloat(),
-            size = 4f + rng.nextFloat() * 8f,
-            speedFactor = 0.6f + rng.nextFloat() * 0.8f
+            size = 5f + rng.nextFloat() * 9f,
+            speedFactor = 0.65f + rng.nextFloat() * 0.75f
         )
     }
 
-    private val cloudRect = RectF()
+    private val stars: List<Star> = List(28) {
+        Star(
+            xNorm = rng.nextFloat(),
+            yNorm = rng.nextFloat() * 0.52f,
+            radius = 1.2f + rng.nextFloat() * 1.8f,
+            phaseOffset = rng.nextFloat() * 6.28f
+        )
+    }
 
     fun applyState(
-        baseColor: Int,
+        style: LauncherStyle,
         weather: WeatherSnapshot?,
         windEnabled: Boolean,
         intensityPercent: Int
     ) {
-        skyPaint.color = baseColor
+        this.launcherStyle = style
         this.snapshot = weather
         this.windEnabled = windEnabled
         this.animationIntensity = (intensityPercent / 100f).coerceIn(0f, 1f)
+        rebuildSkyShaderIfNeeded(force = true)
         configureVisualsForWeather()
         invalidate()
-    }
-
-    fun setActive(active: Boolean) {
-        if (this.isActive == active) return
-        this.isActive = active
-        if (active && animationIntensity > 0.02f) {
-            lastFrameTimeMs = System.nanoTime() / 1_000_000L
-            postOnAnimation(frameRunnable)
-        } else {
+        if (isActive && animationIntensity > 0.02f) {
             removeCallbacks(frameRunnable)
+            lastFrameTimeMs = System.nanoTime() / 1_000_000L
+            post(frameRunnable)
         }
     }
 
+    fun setActive(active: Boolean) {
+        this.isActive = active
+        removeCallbacks(frameRunnable)
+        if (active && animationIntensity > 0.02f) {
+            lastFrameTimeMs = System.nanoTime() / 1_000_000L
+            post(frameRunnable)
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        cachedWidth = w
+        cachedHeight = h
+        rebuildSkyShaderIfNeeded(force = true)
+    }
+
+    private fun rebuildSkyShaderIfNeeded(force: Boolean) {
+        val w = if (width > 0) width else cachedWidth
+        val h = if (height > 0) height else cachedHeight
+        if (w <= 0 || h <= 0) return
+
+        val phase = WeatherVisualMapper.currentTimePhase()
+        val colors = WeatherVisualMapper.resolveSkyGradient(launcherStyle, phase, snapshot?.category)
+        if (!force && colors[0] == lastTopColor && colors[1] == lastBottomColor) return
+
+        lastTopColor = colors[0]
+        lastBottomColor = colors[1]
+        skyPaint.shader = LinearGradient(
+            0f,
+            0f,
+            0f,
+            h.toFloat(),
+            colors[0],
+            colors[1],
+            Shader.TileMode.CLAMP
+        )
+
+        val orbColor = when (phase) {
+            TimeOfDayPhase.MORNING -> Color.argb(85, 253, 224, 71)
+            TimeOfDayPhase.AFTERNOON -> Color.argb(95, 254, 240, 138)
+            TimeOfDayPhase.EVENING -> Color.argb(105, 251, 146, 60)
+            TimeOfDayPhase.NIGHT -> Color.argb(75, 186, 230, 253)
+        }
+        val orbX = w * 0.78f
+        val orbY = h * 0.18f
+        val orbRadius = w * 0.34f
+        orbPaint.shader = RadialGradient(
+            orbX,
+            orbY,
+            orbRadius,
+            orbColor,
+            Color.TRANSPARENT,
+            Shader.TileMode.CLAMP
+        )
+    }
+
     private fun configureVisualsForWeather() {
-        val cat = snapshot?.category ?: WeatherConditionCategory.CLEAR
+        val cat = snapshot?.category ?: WeatherConditionCategory.PARTLY_CLOUDY
         when (cat) {
             WeatherConditionCategory.CLEAR -> {
-                cloudPaint.color = Color.argb(18, 255, 255, 255)
+                cloudBackPaint.color = Color.argb(28, 255, 255, 255)
+                cloudFrontPaint.color = Color.argb(42, 255, 255, 255)
                 particlePaint.strokeWidth = 0f
                 fogPaint.color = Color.TRANSPARENT
             }
             WeatherConditionCategory.PARTLY_CLOUDY -> {
-                cloudPaint.color = Color.argb(46, 241, 245, 249)
+                cloudBackPaint.color = Color.argb(48, 226, 232, 240)
+                cloudFrontPaint.color = Color.argb(76, 248, 250, 252)
                 particlePaint.strokeWidth = 0f
                 fogPaint.color = Color.TRANSPARENT
             }
             WeatherConditionCategory.CLOUDY -> {
-                cloudPaint.color = Color.argb(82, 203, 213, 225)
+                cloudBackPaint.color = Color.argb(72, 148, 163, 184)
+                cloudFrontPaint.color = Color.argb(105, 203, 213, 225)
                 particlePaint.strokeWidth = 0f
                 fogPaint.color = Color.TRANSPARENT
             }
             WeatherConditionCategory.OVERCAST -> {
-                cloudPaint.color = Color.argb(115, 148, 163, 184)
+                cloudBackPaint.color = Color.argb(95, 100, 116, 139)
+                cloudFrontPaint.color = Color.argb(130, 148, 163, 184)
                 particlePaint.strokeWidth = 0f
                 fogPaint.color = Color.TRANSPARENT
             }
             WeatherConditionCategory.FOG_MIST -> {
-                cloudPaint.color = Color.argb(55, 226, 232, 240)
+                cloudBackPaint.color = Color.argb(55, 203, 213, 225)
+                cloudFrontPaint.color = Color.argb(80, 226, 232, 240)
                 particlePaint.strokeWidth = 0f
-                fogPaint.color = Color.argb(68, 203, 213, 225)
+                fogPaint.color = Color.argb(85, 203, 213, 225)
             }
             WeatherConditionCategory.RAIN_LIGHT -> {
-                cloudPaint.color = Color.argb(95, 148, 163, 184)
-                particlePaint.color = Color.argb(120, 186, 230, 253)
-                particlePaint.strokeWidth = 2f
+                cloudBackPaint.color = Color.argb(85, 100, 116, 139)
+                cloudFrontPaint.color = Color.argb(115, 148, 163, 184)
+                particlePaint.color = Color.argb(145, 186, 230, 253)
+                particlePaint.strokeWidth = 2.2f
                 fogPaint.color = Color.TRANSPARENT
             }
             WeatherConditionCategory.RAIN_MODERATE -> {
-                cloudPaint.color = Color.argb(115, 100, 116, 139)
-                particlePaint.color = Color.argb(155, 186, 230, 253)
-                particlePaint.strokeWidth = 2.6f
+                cloudBackPaint.color = Color.argb(105, 71, 85, 105)
+                cloudFrontPaint.color = Color.argb(138, 100, 116, 139)
+                particlePaint.color = Color.argb(175, 186, 230, 253)
+                particlePaint.strokeWidth = 2.8f
                 fogPaint.color = Color.TRANSPARENT
             }
             WeatherConditionCategory.RAIN_HEAVY -> {
-                cloudPaint.color = Color.argb(135, 71, 85, 105)
-                particlePaint.color = Color.argb(185, 224, 242, 254)
-                particlePaint.strokeWidth = 3.2f
+                cloudBackPaint.color = Color.argb(125, 51, 65, 85)
+                cloudFrontPaint.color = Color.argb(155, 71, 85, 105)
+                particlePaint.color = Color.argb(205, 224, 242, 254)
+                particlePaint.strokeWidth = 3.4f
                 fogPaint.color = Color.TRANSPARENT
             }
             WeatherConditionCategory.SNOW -> {
-                cloudPaint.color = Color.argb(90, 226, 232, 240)
-                particlePaint.color = Color.argb(210, 255, 255, 255)
-                particlePaint.strokeWidth = 5f
+                cloudBackPaint.color = Color.argb(80, 203, 213, 225)
+                cloudFrontPaint.color = Color.argb(115, 241, 245, 249)
+                particlePaint.color = Color.argb(225, 255, 255, 255)
+                particlePaint.strokeWidth = 5.5f
                 fogPaint.color = Color.TRANSPARENT
             }
             WeatherConditionCategory.THUNDERSTORM -> {
-                cloudPaint.color = Color.argb(145, 51, 65, 85)
-                particlePaint.color = Color.argb(180, 186, 230, 253)
-                particlePaint.strokeWidth = 3f
+                cloudBackPaint.color = Color.argb(135, 30, 41, 59)
+                cloudFrontPaint.color = Color.argb(165, 51, 65, 85)
+                particlePaint.color = Color.argb(200, 186, 230, 253)
+                particlePaint.strokeWidth = 3.2f
                 fogPaint.color = Color.TRANSPARENT
             }
         }
+        windStreakPaint.color = Color.argb(55, 226, 232, 240)
     }
 
     private val frameRunnable = object : Runnable {
         override fun run() {
             if (!isActive || animationIntensity <= 0.02f) return
             val nowMs = System.nanoTime() / 1_000_000L
-            val dtSec = ((nowMs - lastFrameTimeMs).coerceIn(8L, 60L)) / 1000f
+            val dtSec = ((nowMs - lastFrameTimeMs).coerceIn(10L, 65L)) / 1000f
             lastFrameTimeMs = nowMs
 
             advanceSimulation(dtSec)
             invalidate()
-
-            // ~30 FPS target to keep CPU and battery usage gentle on 2 GB RAM devices
             postDelayed(this, 33L)
         }
     }
 
     private fun advanceSimulation(dtSec: Float) {
         val speedMultiplier = resolveWindMultiplier() * animationIntensity
-        tickPhase += dtSec * (0.25f + speedMultiplier * 1.4f)
+        tickPhase += dtSec * (0.45f + speedMultiplier * 1.9f)
 
-        val cat = snapshot?.category ?: WeatherConditionCategory.CLEAR
+        val cat = snapshot?.category ?: WeatherConditionCategory.PARTLY_CLOUDY
         val isPrecip = cat == WeatherConditionCategory.RAIN_LIGHT ||
             cat == WeatherConditionCategory.RAIN_MODERATE ||
             cat == WeatherConditionCategory.RAIN_HEAVY ||
@@ -180,15 +274,15 @@ class DynamicWeatherWallpaperView @JvmOverloads constructor(
 
         if (isPrecip) {
             val fallSpeed = when (cat) {
-                WeatherConditionCategory.SNOW -> 0.16f
-                WeatherConditionCategory.RAIN_LIGHT -> 0.55f
-                WeatherConditionCategory.RAIN_MODERATE -> 0.85f
+                WeatherConditionCategory.SNOW -> 0.18f
+                WeatherConditionCategory.RAIN_LIGHT -> 0.65f
+                WeatherConditionCategory.RAIN_MODERATE -> 0.95f
                 WeatherConditionCategory.RAIN_HEAVY,
-                WeatherConditionCategory.THUNDERSTORM -> 1.15f
-                else -> 0.5f
-            } * (0.5f + animationIntensity * 0.7f)
+                WeatherConditionCategory.THUNDERSTORM -> 1.28f
+                else -> 0.6f
+            } * (0.55f + animationIntensity * 0.75f)
 
-            val driftX = if (windEnabled) dirX * (0.08f + speedMultiplier * 0.25f) else 0f
+            val driftX = if (windEnabled) dirX * (0.10f + speedMultiplier * 0.30f) else 0f
 
             for (p in particles) {
                 p.yNorm += fallSpeed * p.speedFactor * dtSec
@@ -204,9 +298,9 @@ class DynamicWeatherWallpaperView @JvmOverloads constructor(
 
         if (cat == WeatherConditionCategory.THUNDERSTORM && animationIntensity > 0.15f) {
             if (lightningAlpha > 0) {
-                lightningAlpha = (lightningAlpha - (dtSec * 220f).toInt()).coerceAtLeast(0)
-            } else if (rng.nextFloat() < dtSec * 0.12f) {
-                lightningAlpha = 26
+                lightningAlpha = (lightningAlpha - (dtSec * 240f).toInt()).coerceAtLeast(0)
+            } else if (rng.nextFloat() < dtSec * 0.14f) {
+                lightningAlpha = 32
             }
         } else {
             lightningAlpha = 0
@@ -214,14 +308,14 @@ class DynamicWeatherWallpaperView @JvmOverloads constructor(
     }
 
     private fun resolveWindMultiplier(): Float {
-        if (!windEnabled) return 0f
-        val strength = snapshot?.windStrength ?: WindStrength.CALM
+        if (!windEnabled) return 0.15f
+        val strength = snapshot?.windStrength ?: WindStrength.LIGHT
         return when (strength) {
-            WindStrength.CALM -> 0.12f
-            WindStrength.LIGHT -> 0.45f
-            WindStrength.MODERATE -> 0.85f
-            WindStrength.STRONG -> 1.35f
-            WindStrength.STORM -> 1.85f
+            WindStrength.CALM -> 0.25f
+            WindStrength.LIGHT -> 0.65f
+            WindStrength.MODERATE -> 1.15f
+            WindStrength.STRONG -> 1.65f
+            WindStrength.STORM -> 2.20f
         }
     }
 
@@ -231,12 +325,34 @@ class DynamicWeatherWallpaperView @JvmOverloads constructor(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
+        if (skyPaint.shader == null) {
+            rebuildSkyShaderIfNeeded(force = true)
+        }
         canvas.drawRect(0f, 0f, w, h, skyPaint)
 
-        val cat = snapshot?.category ?: WeatherConditionCategory.CLEAR
-        val cloudCount = when (cat) {
-            WeatherConditionCategory.CLEAR -> 1
-            WeatherConditionCategory.PARTLY_CLOUDY -> 3
+        val phase = WeatherVisualMapper.currentTimePhase()
+        val cat = snapshot?.category ?: WeatherConditionCategory.PARTLY_CLOUDY
+
+        // Draw subtle twinkling stars on clear/partly cloudy nights
+        if (phase == TimeOfDayPhase.NIGHT &&
+            (cat == WeatherConditionCategory.CLEAR || cat == WeatherConditionCategory.PARTLY_CLOUDY)
+        ) {
+            for (s in stars) {
+                val twinkle = 0.55f + 0.45f * sin((tickPhase * 1.4f + s.phaseOffset).toDouble()).toFloat()
+                starPaint.alpha = (160 * twinkle).toInt().coerceIn(40, 210)
+                canvas.drawCircle(s.xNorm * w, s.yNorm * h, s.radius, starPaint)
+            }
+        }
+
+        // Draw ambient sun/moon glow when sky isn't completely storm-blocked
+        if (cat != WeatherConditionCategory.THUNDERSTORM && cat != WeatherConditionCategory.OVERCAST) {
+            canvas.drawCircle(w * 0.78f, h * 0.18f, w * 0.34f, orbPaint)
+        }
+
+        // Draw multi-puff volumetric clouds
+        val cloudClusters = when (cat) {
+            WeatherConditionCategory.CLEAR -> 2
+            WeatherConditionCategory.PARTLY_CLOUDY -> 4
             WeatherConditionCategory.CLOUDY -> 5
             WeatherConditionCategory.OVERCAST,
             WeatherConditionCategory.RAIN_LIGHT,
@@ -244,26 +360,44 @@ class DynamicWeatherWallpaperView @JvmOverloads constructor(
             WeatherConditionCategory.RAIN_HEAVY,
             WeatherConditionCategory.THUNDERSTORM -> 6
             WeatherConditionCategory.FOG_MIST,
-            WeatherConditionCategory.SNOW -> 3
+            WeatherConditionCategory.SNOW -> 4
         }
 
         val windMultiplier = resolveWindMultiplier() * animationIntensity
         val windAngleRad = Math.toRadians(snapshot?.windDirectionDeg ?: 90.0)
         val windSign = if (cos(windAngleRad) >= 0.0) 1f else -1f
 
-        for (i in 0 until cloudCount) {
-            val baseY = h * (0.10f + (i % 3) * 0.09f)
-            val cloudW = w * (0.42f + (i % 2) * 0.18f)
-            val cloudH = h * 0.065f
-            val rawX = ((i * 0.31f + tickPhase * (0.04f + windMultiplier * 0.06f) * windSign) % 1.4f + 1.4f) % 1.4f
-            val left = (rawX - 0.25f) * w
-            cloudRect.set(left, baseY, left + cloudW, baseY + cloudH)
-            canvas.drawRoundRect(cloudRect, cloudH * 0.5f, cloudH * 0.5f, cloudPaint)
+        for (i in 0 until cloudClusters) {
+            val layerY = h * (0.11f + (i % 3) * 0.085f)
+            val span = w * (0.48f + (i % 2) * 0.18f)
+            val speed = (0.045f + (i % 3) * 0.018f) * (0.35f + windMultiplier)
+            val progress = ((i * 0.27f + tickPhase * speed * windSign) % 1.5f + 1.5f) % 1.5f
+            val centerX = (progress - 0.25f) * w
+
+            drawCloudCluster(canvas, centerX, layerY, span)
+        }
+
+        // Draw wind breeze lines when wind is enabled and at least light/moderate
+        if (windEnabled && animationIntensity > 0.1f &&
+            (snapshot?.windStrength ?: WindStrength.LIGHT) != WindStrength.CALM
+        ) {
+            val streakCount = when (snapshot?.windStrength) {
+                WindStrength.STORM, WindStrength.STRONG -> 6
+                WindStrength.MODERATE -> 4
+                else -> 2
+            }
+            for (i in 0 until streakCount) {
+                val sy = h * (0.38f + i * 0.07f)
+                val progress = ((i * 0.33f + tickPhase * (0.22f + windMultiplier * 0.18f) * windSign) % 1.3f + 1.3f) % 1.3f
+                val sx = (progress - 0.15f) * w
+                val len = w * (0.12f + windMultiplier * 0.06f) * windSign
+                canvas.drawLine(sx, sy, sx + len, sy + sin((tickPhase + i).toDouble()).toFloat() * 4f, windStreakPaint)
+            }
         }
 
         if (cat == WeatherConditionCategory.FOG_MIST && fogPaint.color != Color.TRANSPARENT) {
-            val mistShift = sin(tickPhase.toDouble()).toFloat() * 18f * windMultiplier
-            canvas.drawRect(0f, h * 0.35f + mistShift, w, h * 0.72f + mistShift, fogPaint)
+            val mistShift = sin(tickPhase.toDouble()).toFloat() * 24f * (0.4f + windMultiplier)
+            canvas.drawRect(0f, h * 0.32f + mistShift, w, h * 0.68f + mistShift, fogPaint)
         }
 
         val isPrecip = cat == WeatherConditionCategory.RAIN_LIGHT ||
@@ -274,23 +408,23 @@ class DynamicWeatherWallpaperView @JvmOverloads constructor(
 
         if (isPrecip && particlePaint.strokeWidth > 0f) {
             val activeCount = when (cat) {
-                WeatherConditionCategory.RAIN_LIGHT -> 14
-                WeatherConditionCategory.RAIN_MODERATE -> 24
+                WeatherConditionCategory.RAIN_LIGHT -> 18
+                WeatherConditionCategory.RAIN_MODERATE -> 28
                 WeatherConditionCategory.RAIN_HEAVY,
-                WeatherConditionCategory.THUNDERSTORM -> 36
-                WeatherConditionCategory.SNOW -> 22
-                else -> 12
+                WeatherConditionCategory.THUNDERSTORM -> 42
+                WeatherConditionCategory.SNOW -> 26
+                else -> 14
             }
-            val leanX = if (windEnabled) windSign * (4f + windMultiplier * 10f) else 0f
+            val leanX = if (windEnabled) windSign * (5f + windMultiplier * 12f) else 0f
 
             for (i in 0 until activeCount) {
                 val p = particles[i]
                 val px = p.xNorm * w
                 val py = p.yNorm * h
                 if (cat == WeatherConditionCategory.SNOW) {
-                    canvas.drawPoint(px, py, particlePaint)
+                    canvas.drawCircle(px, py, p.size * 0.45f, particlePaint)
                 } else {
-                    canvas.drawLine(px, py, px + leanX, py + p.size * 2.2f, particlePaint)
+                    canvas.drawLine(px, py, px + leanX, py + p.size * 2.4f, particlePaint)
                 }
             }
         }
@@ -299,6 +433,18 @@ class DynamicWeatherWallpaperView @JvmOverloads constructor(
             flashPaint.alpha = lightningAlpha
             canvas.drawRect(0f, 0f, w, h, flashPaint)
         }
+    }
+
+    private fun drawCloudCluster(canvas: Canvas, cx: Float, cy: Float, widthSpan: Float) {
+        val rMain = widthSpan * 0.24f
+        val rLeft = widthSpan * 0.18f
+        val rRight = widthSpan * 0.20f
+
+        canvas.drawCircle(cx - rMain * 0.85f, cy + rMain * 0.18f, rLeft, cloudBackPaint)
+        canvas.drawCircle(cx + rMain * 0.85f, cy + rMain * 0.15f, rRight, cloudBackPaint)
+        canvas.drawCircle(cx, cy, rMain, cloudFrontPaint)
+        canvas.drawCircle(cx - rMain * 0.45f, cy + rMain * 0.10f, rLeft * 0.92f, cloudFrontPaint)
+        canvas.drawCircle(cx + rMain * 0.45f, cy + rMain * 0.12f, rRight * 0.90f, cloudFrontPaint)
     }
 
     override fun onDetachedFromWindow() {
