@@ -10,6 +10,8 @@ import android.widget.TextView
 import com.aura.launcher.R
 import com.aura.launcher.data.AppRepository
 import com.aura.launcher.data.PreferencesManager
+import com.aura.launcher.model.AppEntry
+import com.aura.launcher.model.ClockPosition
 import com.aura.launcher.model.WeatherConditionCategory
 import com.aura.launcher.model.WeatherSnapshot
 import com.aura.launcher.ui.wallpaper.DynamicWeatherWallpaperView
@@ -34,11 +36,42 @@ class HomeWorkspaceController(
 ) {
 
     private var latestWeather: WeatherSnapshot? = null
+    var openDrawerCallback: ((targetDockSlot: Int?) -> Unit)? = null
 
     fun renderImmediateState() {
         updateDateText()
         bindDockSlots()
         applyVisuals(latestWeather)
+    }
+
+    fun seedDefaultDockIfEmpty(installedApps: List<AppEntry>) {
+        if (installedApps.isEmpty()) return
+        val hasAnySaved = (0 until dockSlots.size).any { prefs.getDockComponent(it) != null }
+        if (hasAnySaved) return
+
+        val priorityKeywords = listOf("dialer", "phone", "contacts", "messaging", "mms", "message", "camera", "chrome", "browser", "whatsapp")
+        val picked = mutableListOf<AppEntry>()
+
+        for (keyword in priorityKeywords) {
+            if (picked.size >= dockSlots.size) break
+            val match = installedApps.firstOrNull { app ->
+                picked.none { it.packageName == app.packageName } &&
+                    (app.packageName.lowercase().contains(keyword) || app.label.lowercase().contains(keyword))
+            }
+            if (match != null) picked.add(match)
+        }
+
+        for (app in installedApps) {
+            if (picked.size >= dockSlots.size) break
+            if (picked.none { it.packageName == app.packageName }) {
+                picked.add(app)
+            }
+        }
+
+        picked.forEachIndexed { index, entry ->
+            prefs.setDockComponent(index, entry.componentName)
+        }
+        bindDockSlots()
     }
 
     fun updateWeather(snapshot: WeatherSnapshot?) {
@@ -52,7 +85,7 @@ class HomeWorkspaceController(
     }
 
     private fun updateDateText() {
-        val formatter = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
+        val formatter = SimpleDateFormat("EEEE, MMM d", Locale.getDefault())
         dateTextView.text = formatter.format(Date())
     }
 
@@ -67,18 +100,19 @@ class HomeWorkspaceController(
         homeRootLayout.setBackgroundColor(resolved.baseBackgroundColor)
 
         val gravity = when (prefs.clockPosition) {
-            com.aura.launcher.model.ClockPosition.TOP_LEFT -> Gravity.START or Gravity.TOP
-            com.aura.launcher.model.ClockPosition.TOP_CENTER -> Gravity.CENTER_HORIZONTAL or Gravity.TOP
-            com.aura.launcher.model.ClockPosition.CENTER -> Gravity.CENTER
+            ClockPosition.TOP_LEFT -> Gravity.START or Gravity.TOP
+            ClockPosition.TOP_CENTER -> Gravity.CENTER_HORIZONTAL or Gravity.TOP
+            ClockPosition.CENTER -> Gravity.CENTER
         }
         clockWeatherHeader.gravity = gravity
-        dateTextView.gravity = if (gravity == Gravity.CENTER_HORIZONTAL or Gravity.TOP) {
-            Gravity.CENTER_HORIZONTAL
-        } else {
+        val textGravity = if (prefs.clockPosition == ClockPosition.TOP_LEFT) {
             Gravity.START
+        } else {
+            Gravity.CENTER_HORIZONTAL
         }
-        weatherSummaryTextView.gravity = dateTextView.gravity
-        weatherDetailTextView.gravity = dateTextView.gravity
+        dateTextView.gravity = textGravity
+        weatherSummaryTextView.gravity = textGravity
+        weatherDetailTextView.gravity = textGravity
 
         clockView.configure(
             style = prefs.clockStyle,
@@ -90,32 +124,33 @@ class HomeWorkspaceController(
 
         dateTextView.setTextColor(resolved.secondaryTextColor)
         weatherSummaryTextView.setTextColor(resolved.primaryTextColor)
-        weatherDetailTextView.setTextColor(resolved.secondaryTextColor)
+        weatherDetailTextView.setTextColor(resolved.accentColor)
         dockContainer.alpha = resolved.dockOpacity
 
         if (weather != null) {
             val tempRounded = kotlin.math.round(weather.temperatureC).toInt()
             val label = categoryLabel(weather.category)
-            val cacheTag = if (weather.isFromCache) " (cached)" else ""
+            val cacheTag = if (weather.isFromCache) " · cached" else ""
             weatherSummaryTextView.text = "$tempRounded°C · $label$cacheTag"
             weatherDetailTextView.text =
-                "${weather.locationLabel} · Wind ${weather.windSpeedKmh.toInt()} km/h (${weather.windStrength.name.lowercase()})"
+                "${weather.locationLabel} · Wind ${weather.windSpeedKmh.toInt()} km/h"
         } else if (!prefs.weatherEffectsEnabled) {
-            weatherSummaryTextView.text = context.getString(R.string.app_name)
-            weatherDetailTextView.text = ""
+            weatherSummaryTextView.text = context.getString(style.labelResId)
+            weatherDetailTextView.text = "Weather visuals off"
         } else {
-            weatherSummaryTextView.text = context.getString(R.string.weather_unavailable)
-            weatherDetailTextView.text = if (prefs.manualCity.isNotBlank()) prefs.manualCity else ""
+            weatherSummaryTextView.text = context.getString(R.string.weather_loading)
+            weatherDetailTextView.text = prefs.manualCity
         }
 
         if (resolved.showWeatherCanvas) {
             wallpaperView.visibility = View.VISIBLE
             wallpaperView.applyState(
-                baseColor = resolved.baseBackgroundColor,
+                style = style,
                 weather = weather,
                 windEnabled = prefs.windEffectsEnabled,
                 intensityPercent = prefs.animationIntensity
             )
+            wallpaperView.setActive(true)
         } else {
             wallpaperView.setActive(false)
             wallpaperView.visibility = View.GONE
@@ -147,22 +182,18 @@ class HomeWorkspaceController(
                         appRepository.launchApp(savedComponent)
                     }
                     imageView.setOnLongClickListener {
-                        prefs.setDockComponent(index, null)
-                        bindDockSlots()
+                        openDrawerCallback?.invoke(index)
                         true
                     }
                     return@forEachIndexed
                 }
             }
-            // Empty dock slot opens app drawer or allows quick assignment
             imageView.setImageResource(android.R.drawable.ic_menu_add)
-            imageView.alpha = 0.45f
+            imageView.alpha = 0.55f
             imageView.setOnClickListener {
                 openDrawerCallback?.invoke(index)
             }
             imageView.setOnLongClickListener(null)
         }
     }
-
-    var openDrawerCallback: ((targetDockSlot: Int?) -> Unit)? = null
 }
