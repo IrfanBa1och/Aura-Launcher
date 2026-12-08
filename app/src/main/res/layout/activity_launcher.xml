@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/homeRootLayout"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/aura_midnight">
+
+    <com.aura.launcher.ui.wallpaper.DynamicWeatherWallpaperView
+        android:id="@+id/wallpaperView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <LinearLayout
+        android:id="@+id/homeContentContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingStart="@dimen/screen_padding_horizontal"
+        android:paddingTop="44dp"
+        android:paddingEnd="@dimen/screen_padding_horizontal"
+        android:paddingBottom="24dp">
+
+        <!-- Clock & Weather Block -->
+        <LinearLayout
+            android:id="@+id/clockWeatherHeader"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="start"
+            android:orientation="vertical">
+
+            <com.aura.launcher.ui.home.ClockView
+                android:id="@+id/clockView"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+
+            <TextView
+                android:id="@+id/dateTextView"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="@color/aura_text_secondary"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/weatherSummaryTextView"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="@string/weather_loading"
+                android:textColor="@color/aura_text_primary"
+                android:textSize="@dimen/weather_temp_size"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/weatherDetailTextView"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:textColor="@color/aura_text_secondary"
+                android:textSize="@dimen/weather_desc_size" />
+        </LinearLayout>
+
+        <!-- Real Android Widget Container -->
+        <FrameLayout
+            android:id="@+id/widgetContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:visibility="gone" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <!-- Utility Row: App Drawer & Settings -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="14dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/openDrawerButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_search_pill"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:text="@string/app_drawer_hint"
+                android:textColor="@color/aura_text_secondary"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/openSettingsButton"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginStart="10dp"
+                android:background="@drawable/bg_search_pill"
+                android:gravity="center"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:text="@string/open_settings"
+                android:textColor="@color/aura_text_primary"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <!-- Dock Bar (4 Quick Apps) -->
+        <LinearLayout
+            android:id="@+id/dockContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_dock_glass"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/dock_padding_horizontal"
+            android:paddingTop="@dimen/dock_padding_vertical"
+            android:paddingEnd="@dimen/dock_padding_horizontal"
+            android:paddingBottom="@dimen/dock_padding_vertical">
+
+            <ImageView
+                android:id="@+id/dockSlot0"
+                android:layout_width="@dimen/dock_icon_size"
+                android:layout_height="@dimen/dock_icon_size"
+                android:layout_marginHorizontal="10dp"
+                android:contentDescription="@string/open_drawer"
+                android:scaleType="fitCenter" />
+
+            <ImageView
+                android:id="@+id/dockSlot1"
+                android:layout_width="@dimen/dock_icon_size"
+                android:layout_height="@dimen/dock_icon_size"
+                android:layout_marginHorizontal="10dp"
+                android:contentDescription="@string/open_drawer"
+                android:scaleType="fitCenter" />
+
+            <ImageView
+                android:id="@+id/dockSlot2"
+                android:layout_width="@dimen/dock_icon_size"
+                android:layout_height="@dimen/dock_icon_size"
+                android:layout_marginHorizontal="10dp"
+                android:contentDescription="@string/open_drawer"
+                android:scaleType="fitCenter" />
+
+            <ImageView
+                android:id="@+id/dockSlot3"
+                android:layout_width="@dimen/dock_icon_size"
+                android:layout_height="@dimen/dock_icon_size"
+                android:layout_marginHorizontal="10dp"
+                android:contentDescription="@string/open_drawer"
+                android:scaleType="fitCenter" />
+        </LinearLayout>
+
+    </LinearLayout>
+
+</FrameLayout>
