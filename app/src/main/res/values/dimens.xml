@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="screen_padding_horizontal">20dp</dimen>
+    <dimen name="screen_padding_vertical">24dp</dimen>
+
+    <dimen name="clock_size_small">40sp</dimen>
+    <dimen name="clock_size_medium">54sp</dimen>
+    <dimen name="clock_size_large">68sp</dimen>
+
+    <dimen name="weather_temp_size">18sp</dimen>
+    <dimen name="weather_desc_size">13sp</dimen>
+
+    <dimen name="dock_icon_size">46dp</dimen>
+    <dimen name="dock_padding_horizontal">14dp</dimen>
+    <dimen name="dock_padding_vertical">10dp</dimen>
+    <dimen name="dock_corner_radius">24dp</dimen>
+
+    <dimen name="drawer_icon_size">44dp</dimen>
+    <dimen name="drawer_item_padding">10dp</dimen>
+</resources>
