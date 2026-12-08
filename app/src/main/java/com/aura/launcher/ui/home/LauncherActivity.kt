@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -65,7 +66,7 @@ class LauncherActivity : AppCompatActivity() {
             pendingDockSlot = null
             if (pkg != null && cls != null && slot != null) {
                 val app = application as AuraApplication
-                app.preferencesManager.setDockComponent(slot, android.content.ComponentName(pkg, cls))
+                app.preferencesManager.setDockComponent(slot, ComponentName(pkg, cls))
                 workspaceController.renderImmediateState()
             }
         } else {
@@ -108,7 +109,6 @@ class LauncherActivity : AppCompatActivity() {
             openAppDrawer(slot)
         }
 
-        // Immediate first-frame render from cache/defaults before any network/IO work
         val initialCachedWeather = app.weatherRepository.getCachedWeather()
         workspaceController.updateWeather(initialCachedWeather)
         workspaceController.renderImmediateState()
@@ -117,13 +117,19 @@ class LauncherActivity : AppCompatActivity() {
         setupSwipeGesture()
         restoreBoundWidgetIfAny()
 
+        lifecycleScope.launch {
+            val installed = app.appRepository.loadLaunchableApps(includeHidden = false)
+            workspaceController.seedDefaultDockIfEmpty(installed)
+        }
+
         refreshWeatherAsync(force = false)
     }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
-        // Pressing Home returns cleanly to the root workspace without recreating views
+        val app = application as AuraApplication
+        workspaceController.updateWeather(app.weatherRepository.getCachedWeather())
         workspaceController.renderImmediateState()
         restoreBoundWidgetIfAny()
     }
@@ -142,10 +148,11 @@ class LauncherActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         val app = application as AuraApplication
+        val latestCached = app.weatherRepository.getCachedWeather()
+        workspaceController.updateWeather(latestCached)
         workspaceController.renderImmediateState()
-        if (app.preferencesManager.weatherEffectsEnabled) {
-            binding.wallpaperView.setActive(true)
-        }
+        restoreBoundWidgetIfAny()
+        refreshWeatherAsync(force = false)
     }
 
     override fun onPause() {
@@ -164,7 +171,7 @@ class LauncherActivity : AppCompatActivity() {
 
     @Deprecated("Launcher home screen handles back press as a no-op")
     override fun onBackPressed() {
-        // Intentional no-op on HOME activity so pressing Back doesn't exit the launcher
+        // Intentional no-op on HOME activity
     }
 
     private fun setupControls() {
@@ -173,6 +180,9 @@ class LauncherActivity : AppCompatActivity() {
         }
         binding.openSettingsButton.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
+        }
+        binding.weatherSummaryTextView.setOnClickListener {
+            refreshWeatherAsync(force = true)
         }
     }
 
@@ -259,7 +269,9 @@ class LauncherActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             val snapshot = app.weatherRepository.getWeather(forceRefresh = force)
-            workspaceController.updateWeather(snapshot)
+            if (snapshot != null) {
+                workspaceController.updateWeather(snapshot)
+            }
         }
     }
 
