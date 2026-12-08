@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Aura Launcher</string>
+
+    <!-- Home Screen -->
+    <string name="app_drawer_hint">Swipe up or tap for apps</string>
+    <string name="open_drawer">Apps</string>
+    <string name="open_settings">Settings</string>
+    <string name="weather_loading">Updating weather…</string>
+    <string name="weather_unavailable">Weather cached / unavailable</string>
+    <string name="weather_location_denied">Location permission denied. Set a city in Settings.</string>
+
+    <!-- App Drawer -->
+    <string name="search_apps_hint">Search installed apps…</string>
+    <string name="app_info">App info</string>
+    <string name="uninstall_app">Uninstall</string>
+    <string name="hide_app">Hide from drawer</string>
+    <string name="unhide_all_apps">Show all hidden apps</string>
+    <string name="no_apps_found">No matching apps</string>
+
+    <!-- Styles -->
+    <string name="style_minimal">Minimal</string>
+    <string name="style_atmospheric">Atmospheric</string>
+    <string name="style_premium_dark">Premium Dark</string>
+    <string name="style_soft_glass">Soft Glass</string>
+    <string name="style_natural">Natural</string>
+    <string name="style_dynamic_weather">Dynamic Weather</string>
+    <string name="style_pebble_clock">Pebble Clock</string>
+
+    <!-- Clock Positions -->
+    <string name="clock_pos_top_left">Top Left</string>
+    <string name="clock_pos_top_center">Top Center</string>
+    <string name="clock_pos_center">Center</string>
+
+    <!-- Clock Styles -->
+    <string name="clock_style_digital_clean">Digital Clean</string>
+    <string name="clock_style_digital_bold">Digital Bold</string>
+    <string name="clock_style_analog">Analog Minimal</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Aura Settings</string>
+    <string name="section_appearance">Appearance &amp; Style</string>
+    <string name="section_clock">Clock</string>
+    <string name="section_weather">Weather &amp; Wind</string>
+    <string name="section_behavior">Launcher, Drawer &amp; Widgets</string>
+    <string name="label_home_style">Home screen style</string>
+    <string name="label_clock_style">Clock style</string>
+    <string name="label_clock_position">Clock position</string>
+    <string name="label_24h_format">Use 24-hour clock</string>
+    <string name="label_weather_effects">Enable dynamic weather visuals</string>
+    <string name="label_wind_effects">Enable wind movement</string>
+    <string name="label_animation_intensity">Animation intensity (0–100%)</string>
+    <string name="label_manual_city">Manual city (if location denied)</string>
+    <string name="label_request_location">Request location permission</string>
+    <string name="label_refresh_weather">Refresh weather now</string>
+    <string name="label_show_drawer_search">Show search bar in app drawer</string>
+    <string name="label_swipe_drawer_gesture">Swipe up to open app drawer</string>
+    <string name="label_add_widget">Add widget to home screen</string>
+    <string name="label_remove_widget">Remove current home widget</string>
+    <string name="label_recents_info">Recent apps note (Android 11)</string>
+    <string name="recents_limitation_text">Android 11 restricts third-party launchers from rendering full system recent-app task thumbnails. Use your phone\'s system recents gesture/button or open recently used apps from the drawer.</string>
+    <string name="default_launcher_guide">Tip: In Infinix XOS Settings → Apps → Default app settings → Home app, you can switch between Aura Launcher and XOS anytime.</string>
+</resources>
