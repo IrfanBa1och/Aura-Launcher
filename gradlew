@@ -1,27 +1,5 @@
 #!/usr/bin/env sh
 
-#
-# Copyright 2015 the original author or authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#      https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-#
-
-##############################################################################
-##
-##  Gradle start up script for UN*X
-##
-##############################################################################
-
 APP_HOME=$(
     cd -P -- "$(dirname -- "$0")" && pwd -P
 ) || exit 1
@@ -40,9 +18,8 @@ die () {
     exit 1
 } >&2
 
-DEFAULT_JVM_OPTS='"-Xmx64m" "-Xms64m"'
+DEFAULT_JVM_OPTS="-Xmx64m -Xms64m"
 
-# Determine the Java command to use to start the JVM.
 if [ -n "$JAVA_HOME" ] ; then
     JAVA_EXE="$JAVA_HOME/bin/java"
     if [ ! -x "$JAVA_EXE" ] ; then
@@ -55,7 +32,6 @@ else
     fi
 fi
 
-# Increase the maximum file descriptors if we can.
 MAX_FD=$(ulimit -H -n 2>/dev/null || ulimit -n 2>/dev/null || true)
 if [ -n "$MAX_FD" ] ; then
     case "$MAX_FD" in
