@@ -34,7 +34,7 @@ class LauncherActivity : AppCompatActivity() {
     private lateinit var appWidgetManager: AppWidgetManager
     private lateinit var gestureDetector: GestureDetector
 
-    private var pendingDockSlot: Int? = null
+    private var pendingSlot: Int? = null
 
     private val timeTickReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -62,15 +62,15 @@ class LauncherActivity : AppCompatActivity() {
         if (result.resultCode == Activity.RESULT_OK) {
             val pkg = result.data?.getStringExtra(AppDrawerActivity.EXTRA_SELECTED_PACKAGE)
             val cls = result.data?.getStringExtra(AppDrawerActivity.EXTRA_SELECTED_CLASS)
-            val slot = pendingDockSlot
-            pendingDockSlot = null
+            val slot = pendingSlot
+            pendingSlot = null
             if (pkg != null && cls != null && slot != null) {
                 val app = application as AuraApplication
                 app.preferencesManager.setDockComponent(slot, ComponentName(pkg, cls))
                 workspaceController.renderImmediateState()
             }
         } else {
-            pendingDockSlot = null
+            pendingSlot = null
         }
     }
 
@@ -83,26 +83,31 @@ class LauncherActivity : AppCompatActivity() {
         appWidgetManager = AppWidgetManager.getInstance(this)
         appWidgetHost = AuraAppWidgetHost(this, AuraAppWidgetHost.HOST_ID)
 
-        val dockViews = listOf(
+        val allSlots = listOf(
             binding.dockSlot0,
             binding.dockSlot1,
             binding.dockSlot2,
-            binding.dockSlot3
+            binding.dockSlot3,
+            binding.gridSlot0,
+            binding.gridSlot1,
+            binding.gridSlot2,
+            binding.gridSlot3,
+            binding.gridSlot4,
+            binding.gridSlot5,
+            binding.gridSlot6,
+            binding.gridSlot7
         )
 
         workspaceController = HomeWorkspaceController(
             context = this,
             prefs = app.preferencesManager,
             appRepository = app.appRepository,
-            homeRootLayout = binding.homeRootLayout,
             wallpaperView = binding.wallpaperView,
-            clockWeatherHeader = binding.clockWeatherHeader,
-            clockView = binding.clockView,
             dateTextView = binding.dateTextView,
             weatherSummaryTextView = binding.weatherSummaryTextView,
             weatherDetailTextView = binding.weatherDetailTextView,
             dockContainer = binding.dockContainer,
-            dockSlots = dockViews
+            allHomeSlots = allSlots
         )
 
         workspaceController.openDrawerCallback = { slot ->
@@ -119,7 +124,7 @@ class LauncherActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             val installed = app.appRepository.loadLaunchableApps(includeHidden = false)
-            workspaceController.seedDefaultDockIfEmpty(installed)
+            workspaceController.seedDefaultAppsIfEmpty(installed)
         }
 
         refreshWeatherAsync(force = false)
@@ -148,8 +153,7 @@ class LauncherActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         val app = application as AuraApplication
-        val latestCached = app.weatherRepository.getCachedWeather()
-        workspaceController.updateWeather(latestCached)
+        workspaceController.updateWeather(app.weatherRepository.getCachedWeather())
         workspaceController.renderImmediateState()
         restoreBoundWidgetIfAny()
         refreshWeatherAsync(force = false)
@@ -176,13 +180,21 @@ class LauncherActivity : AppCompatActivity() {
 
     private fun setupControls() {
         binding.openDrawerButton.setOnClickListener {
-            openAppDrawer(targetDockSlot = null)
+            openAppDrawer(targetSlot = null)
         }
         binding.openSettingsButton.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
         binding.weatherSummaryTextView.setOnClickListener {
             refreshWeatherAsync(force = true)
+        }
+        // Tapping the stepping-stone clock sends the window cleaner across!
+        binding.clockTouchZone.setOnClickListener {
+            binding.wallpaperView.clockEngine.triggerCleanNow()
+        }
+        binding.clockTouchZone.setOnLongClickListener {
+            binding.wallpaperView.clockEngine.shuffleShapes()
+            true
         }
     }
 
@@ -201,7 +213,7 @@ class LauncherActivity : AppCompatActivity() {
                     if (e1 == null) return false
                     val dy = e2.y - e1.y
                     if (dy < -140f && abs(velocityY) > 250f && abs(dy) > abs(e2.x - e1.x)) {
-                        openAppDrawer(targetDockSlot = null)
+                        openAppDrawer(targetSlot = null)
                         return true
                     }
                     return false
@@ -217,12 +229,12 @@ class LauncherActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
-    private fun openAppDrawer(targetDockSlot: Int?) {
-        pendingDockSlot = targetDockSlot
+    private fun openAppDrawer(targetSlot: Int?) {
+        pendingSlot = targetSlot
         val intent = Intent(this, AppDrawerActivity::class.java).apply {
-            putExtra(AppDrawerActivity.EXTRA_PICK_FOR_DOCK, targetDockSlot != null)
+            putExtra(AppDrawerActivity.EXTRA_PICK_FOR_DOCK, targetSlot != null)
         }
-        if (targetDockSlot != null) {
+        if (targetSlot != null) {
             drawerResultLauncher.launch(intent)
         } else {
             startActivity(intent)
